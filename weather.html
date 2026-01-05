@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weather App</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      color: white;
+      text-align: center;
+      transition: background 0.5s ease-in-out;
+      background-size: cover;
+      background-position: center;
+    }
+    .weather-app {
+      background: rgba(0, 0, 0, 0.5);
+      padding: 20px;
+      border-radius: 12px;
+      max-width: 500px;
+      width: 90%;
+    }
+    input {
+      padding: 10px;
+      width: 70%;
+      border: none;
+      border-radius: 6px;
+      margin-right: 5px;
+    }
+    button {
+      padding: 10px;
+      border: none;
+      border-radius: 6px;
+      background: #2196f3;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #0b79d0;
+    }
+    .weather-info, .forecast {
+      margin-top: 20px;
+    }
+    .forecast-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .forecast-day {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 10px;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="weather-app">
+    <h1>🌤 Weather App</h1>
+    <input type="text" id="city" placeholder="Enter city..." />
+    <button onclick="getWeather()">Search</button>
+    <button onclick="getLocationWeather()">My Location</button>
+    <div class="weather-info" id="weather-info"></div>
+    <div class="forecast" id="forecast"></div>
+  </div>
+
+  <script>
+    const apiKey = "dced4a3d57d1a2559dd6a71a5236431f";
+
+    // Fetch weather by city
+    async function getWeather() {
+      const city = document.getElementById("city").value;
+      if (!city) return alert("Please enter a city!");
+      fetchWeather(`https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${apiKey}&units=metric`);
+      fetchForecast(`https://api.openweathermap.org/data/2.5/forecast?q=${city}&appid=${apiKey}&units=metric`);
+    }
+
+    // Fetch weather by coords
+    async function fetchWeatherByCoords(lat, lon) {
+      fetchWeather(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric`);
+      fetchForecast(`https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric`);
+    }
+
+    // Current weather
+    async function fetchWeather(url) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("City not found");
+        const data = await res.json();
+
+        const weather = data.weather[0].main.toLowerCase();
+        document.getElementById("weather-info").innerHTML = `
+          <h2>${data.name}</h2>
+          <p>${data.weather[0].description}</p>
+          <h3>${data.main.temp}°C</h3>
+        `;
+
+        updateBackground(weather);
+      } catch (err) {
+        alert("❌ " + err.message);
+      }
+    }
+
+    // Forecast
+    async function fetchForecast(url) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Forecast not available");
+        const data = await res.json();
+
+        // pick one forecast per day at 12:00
+        const daily = data.list.filter(item => item.dt_txt.includes("12:00:00"));
+        let forecastHTML = `<h3>5-Day Forecast</h3><div class="forecast-grid">`;
+
+        daily.forEach(day => {
+          const date = new Date(day.dt * 1000);
+          forecastHTML += `
+            <div class="forecast-day">
+              <p>${date.toDateString().slice(0, 10)}</p>
+              <p>${day.main.temp}°C</p>
+              <p>${day.weather[0].main}</p>
+            </div>
+          `;
+        });
+
+        forecastHTML += `</div>`;
+        document.getElementById("forecast").innerHTML = forecastHTML;
+      } catch (err) {
+        document.getElementById("forecast").innerHTML = "<p>⚠️ Forecast not available.</p>";
+      }
+    }
+
+    // Background
+    function updateBackground(weather) {
+      let bg;
+      if (weather.includes("clear")) {
+        bg = "url('https://images.unsplash.com/photo-1502082553048-f009c37129b9?auto=format&fit=crop&w=1350&q=80')";
+      } else if (weather.includes("cloud")) {
+        bg = "url('https://images.unsplash.com/photo-1504610926078-a1611febcad3?auto=format&fit=crop&w=1350&q=80')";
+      } else if (weather.includes("rain")) {
+        bg = "url('https://images.unsplash.com/photo-1501594907352-04cda38ebc29?auto=format&fit=crop&w=1350&q=80')";
+      } else if (weather.includes("snow")) {
+        bg = "url('https://images.unsplash.com/photo-1608889175119-d7d4c8b7a2e1?auto=format&fit=crop&w=1350&q=80')";
+      } else if (weather.includes("thunder")) {
+        bg = "url('https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=1350&q=80')";
+      } else {
+        bg = "linear-gradient(to right, #83a4d4, #b6fbff)";
+      }
+      document.body.style.backgroundImage = bg;
+    }
+
+    // My Location
+    function getLocationWeather() {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude),
+          () => alert("⚠️ Location access denied. Search manually instead.")
+        );
+      } else {
+        alert("Geolocation not supported.");
+      }
+    }
+
+    // Auto-load
+    window.onload = () => {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude),
+          () => console.log("Location denied, waiting for manual search")
+        );
+      }
+    };
+  </script>
+</body>
+</html>

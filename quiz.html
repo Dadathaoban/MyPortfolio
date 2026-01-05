@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Region Quiz (GeoDB) + Math Quiz</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet"/>
+  <style>
+    body { background: linear-gradient(120deg,#0f2027,#203a43,#2c5364); min-height:100vh; }
+    .quiz-card { max-width: 900px; margin: 48px auto; }
+    .answer { width:100%; text-align:left; padding:12px; border-radius:12px; border:1px solid #e5e7eb; background:#fff; transition:background .2s, transform .05s; }
+    .answer:hover { background:#f9fafb; }
+    .answer.correct { background:#dcfce7; border-color:#86efac; }
+    .answer.wrong { background:#fee2e2; border-color:#fca5a5; }
+  </style>
+</head>
+<body class="text-gray-900">
+  <div class="quiz-card bg-white rounded-3xl shadow-2xl p-6 sm:p-10">
+    <div class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl sm:text-3xl font-bold">Smart Quiz</h1>
+      <span id="progress" class="text-sm text-gray-500 hidden">Question 1 / 20</span>
+    </div>
+
+    <!-- Subject chooser -->
+    <div id="chooser" class="space-y-6">
+      <p class="text-gray-700">Choose your subject:</p>
+      <div class="flex flex-wrap gap-3">
+        <button class="px-6 py-3 rounded-xl font-semibold shadow bg-blue-600 text-white hover:bg-blue-700" onclick="selectSubject('math')">🧮 Mathematics</button>
+        <button class="px-6 py-3 rounded-xl font-semibold shadow bg-green-600 text-white hover:bg-green-700" onclick="selectSubject('general')">🌍 General Knowledge</button>
+      </div>
+
+      <!-- Region entry (for General Knowledge) -->
+      <div id="regionBlock" class="mt-6 hidden">
+        <label class="block font-semibold mb-2">Enter your City / Region</label>
+        <div class="flex flex-col sm:flex-row gap-3">
+          <input id="cityInput" type="text" class="flex-1 p-3 rounded-xl border border-gray-300" placeholder="e.g. Lagos, Nairobi, New York"/>
+          <button class="px-6 py-3 rounded-xl font-semibold shadow bg-green-600 text-white hover:bg-green-700" onclick="startGeneralWithRegion()">Start General Quiz</button>
+        </div>
+        <p class="text-xs text-gray-500 mt-2">Powered by GeoDB Cities (RapidAPI).</p>
+      </div>
+    </div>
+
+    <!-- Quiz panel -->
+    <div id="quiz" class="hidden">
+      <div class="mb-2 text-sm text-gray-500" id="topicLabel"></div>
+      <h2 id="question" class="text-xl font-semibold mb-4">Question text</h2>
+      <div id="answers" class="grid gap-3"></div>
+
+      <div class="mt-6 flex items-center justify-between">
+        <div class="text-sm text-gray-500" id="scoreInline"></div>
+        <button id="nextBtn" class="px-6 py-3 rounded-xl font-semibold shadow bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50" disabled onclick="nextQuestion()">Next</button>
+      </div>
+    </div>
+
+    <!-- Result panel -->
+    <div id="result" class="hidden text-center">
+      <h3 class="text-2xl font-bold mb-2">Quiz Completed 🎉</h3>
+      <p id="finalScore" class="text-lg text-gray-700 mb-6"></p>
+      <div class="flex flex-wrap gap-3 justify-center">
+        <button class="px-6 py-3 rounded-xl font-semibold shadow bg-blue-600 text-white hover:bg-blue-700" onclick="restart()">Play Again</button>
+        <button class="px-6 py-3 rounded-xl font-semibold shadow bg-gray-200 hover:bg-gray-300" onclick="goHome()">Change Subject</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+   
+    // ====== CONFIG ======
+    const RAPIDAPI_KEY = "YOUR_RAPIDAPI_KEY_HERE"; // <-- put your RapidAPI key here
+    const QUESTIONS_PER_QUIZ = 20;
+
+    // ====== STATE ======
+    let subject = null;
+    let questions = []; // {question, choices[], correctIndex}
+    let index = 0;
+    let score = 0;
+
+    // ====== UI HANDLERS ======
+    function selectSubject(s) {
+      subject = s;
+      document.getElementById('chooser').classList.remove('hidden');
+      document.getElementById('quiz').classList.add('hidden');
+      document.getElementById('result').classList.add('hidden');
+      document.getElementById('progress').classList.add('hidden');
+
+      if (s === 'general') {
+        document.getElementById('regionBlock').classList.remove('hidden');
+      } else {
+        document.getElementById('regionBlock').classList.add('hidden');
+        questions = buildMathQuestions(QUESTIONS_PER_QUIZ);
+        startQuiz('Mathematics');
+      }
+    }
+
+    async function startGeneralWithRegion() {
+      const cityText = document.getElementById('cityInput').value.trim();
+      if (!cityText) return alert('Please enter a city / region');
+
+      const city = await fetchCity(cityText);
+      if (!city) {
+        alert('City not found. Try a different spelling.');
+        return;
+      }
+      questions = buildRegionQuestions(city, QUESTIONS_PER_QUIZ);
+      startQuiz(`General Knowledge • ${city.city}${city.countryCode ? ', ' + city.countryCode : ''}`);
+    }
+
+    function startQuiz(label) {
+      if (!questions || questions.length < QUESTIONS_PER_QUIZ) {
+        alert('Not enough questions were generated. Please try again.');
+        return;
+      }
+      index = 0;
+      score = 0;
+      document.getElementById('chooser').classList.add('hidden');
+      document.getElementById('result').classList.add('hidden');
+      document.getElementById('quiz').classList.remove('hidden');
+      document.getElementById('topicLabel').textContent = label;
+      document.getElementById('progress').classList.remove('hidden');
+      renderQuestion();
+      updateProgress();
+      updateInlineScore();
+    }
+
+    function renderQuestion() {
+      const q = questions[index];
+      document.getElementById('question').innerHTML = q.question;
+      const answersDiv = document.getElementById('answers');
+      answersDiv.innerHTML = '';
+
+      q.choices.forEach((ans, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'answer';
+        btn.innerHTML = ans;
+        btn.dataset.index = i;
+        btn.onclick = () => selectAnswer(btn, q.correctIndex);
+        answersDiv.appendChild(btn);
+      });
+
+      const nextBtn = document.getElementById('nextBtn');
+      nextBtn.disabled = true;
+      nextBtn.classList.add('opacity-60');
+    }
+
+    function selectAnswer(btn, correctIndex) {
+      const options = Array.from(document.querySelectorAll('#answers .answer'));
+      options.forEach(b => b.disabled = true);
+      const picked = Number(btn.dataset.index);
+
+      if (picked === correctIndex) {
+        btn.classList.add('correct');
+        score++;
+      } else {
+        btn.classList.add('wrong');
+        const corr = options[correctIndex];
+        if (corr) corr.classList.add('correct');
+      }
+      const nextBtn = document.getElementById('nextBtn');
+      nextBtn.disabled = false;
+      nextBtn.classList.remove('opacity-60');
+
+      updateInlineScore();
+    }
+
+    function nextQuestion() {
+      index++;
+      if (index >= questions.length) return showResult();
+      renderQuestion();
+      updateProgress();
+    }
+
+    function updateProgress() {
+      document.getElementById('progress').textContent = `Question ${index+1} / ${questions.length}`;
+    }
+
+    function updateInlineScore() {
+      document.getElementById('scoreInline').textContent = `Score: ${score}`;
+    }
+
+    function showResult() {
+      document.getElementById('quiz').classList.add('hidden');
+      document.getElementById('result').classList.remove('hidden');
+      document.getElementById('progress').classList.add('hidden');
+      document.getElementById('finalScore').textContent = `You scored ${score} out of ${questions.length}.`;
+    }
+
+    function restart() {
+      if (subject === 'math') {
+        questions = buildMathQuestions(QUESTIONS_PER_QUIZ);
+        startQuiz('Mathematics');
+      } else {
+        document.getElementById('result').classList.add('hidden');
+        document.getElementById('chooser').classList.remove('hidden');
+        document.getElementById('regionBlock').classList.remove('hidden');
+      }
+    }
+
+    function goHome() {
+      document.getElementById('result').classList.add('hidden');
+      document.getElementById('chooser').classList.remove('hidden');
+    }
+
+    // ====== HELPERS ======
+    const rnd = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+    const withThousands = (n) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    // ====== GEO: FETCH CITY ======
+    async function fetchCity(name) {
+      const url = `https://wft-geo-db.p.rapidapi.com/v1/geo/cities?namePrefix=${encodeURIComponent(name)}&limit=1`;
+      const opts = {
+        method: 'GET',
+        headers: {
+          'X-RapidAPI-Key': RAPIDAPI_KEY,
+          'X-RapidAPI-Host': 'wft-geo-db.p.rapidapi.com'
+        }
+      };
+      try {
+        const res = await fetch(url, opts);
+        const data = await res.json();
+        if (data && data.data && data.data.length) {
+          const c = data.data[0];
+          return {
+            city: c.city || c.name || '',
+            country: c.country || '',
+            countryCode: c.countryCode || '',
+            region: c.region || c.regionCode || '',
+            latitude: typeof c.latitude === 'number' ? c.latitude : (c.lat || 0),
+            longitude: typeof c.longitude === 'number' ? c.longitude : (c.lng || 0),
+            population: c.population || 0,
+            timezone: c.timezone || ''
+          };
+        }
+      } catch (e) { console.error(e); }
+      return null;
+    }
+
+    // ====== REGION QUESTION GENERATOR (20 unique MCQs) ======
+    function buildRegionQuestions(city, count) {
+      const qs = [];
+      const used = new Set();
+
+      const countries = ['United States','United Kingdom','Canada','Australia','India','Nigeria','Kenya','South Africa','Germany','France','Brazil','Japan','Mexico','China','Italy','Spain','Ghana','Egypt','United Arab Emirates'];
+      const codes = ['US','GB','CA','AU','IN','NG','KE','ZA','DE','FR','BR','JP','MX','CN','IT','ES','GH','EG','AE'];
+      const timezones = ['Africa/Lagos','Africa/Nairobi','Europe/London','America/New_York','Asia/Kolkata','Europe/Berlin','Africa/Johannesburg','Asia/Tokyo','America/Chicago','Europe/Paris'];
+
+      const lat = Number(city.latitude) || 0;
+      const lon = Number(city.longitude) || 0;
+      const absLat = Math.abs(lat);
+      const absLon = Math.abs(lon);
+      const pop = Number(city.population) || 0;
+
+      function add(question, choices, correctStr) {
+        const id = question + '|' + correctStr;
+        if (used.has(id)) return false;
+        used.add(id);
+        const shuffled = shuffle(choices);
+        const correctIndex = shuffled.findIndex(x => x === correctStr);
+        qs.push({ question, choices: shuffled, correctIndex });
+        return true;
+      }
+
+      // 1) Country
+      (function(){
+        const correct = city.country || 'Unknown';
+        const distractors = shuffle(countries.filter(x => x !== correct)).slice(0,3);
+        add(`Which country is <b>${city.city}</b> located in?`, [correct, ...distractors], correct);
+      })();
+
+      // 2) Country code
+      (function(){
+        const correct = city.countryCode || '??';
+        const distractors = shuffle(codes.filter(x => x !== correct)).slice(0,3);
+        add(`What is the country code of <b>${city.city}</b>?`, [correct, ...distractors], correct);
+      })();
+
+      // 3) Hemisphere
+      (function(){
+        const hemiNS = lat >= 0 ? 'Northern' : 'Southern';
+        const hemiEW = lon >= 0 ? 'Eastern' : 'Western';
+        const correct = `${hemiNS} & ${hemiEW}`;
+        const all = ['Northern & Eastern','Northern & Western','Southern & Eastern','Southern & Western'];
+        add(`Which hemispheres best describe <b>${city.city}</b>?`, all, correct);
+      })();
+
+      // 4) Approx Latitude
+      (function(){
+        const target = Math.round(lat * 10) / 10;
+        const correct = `${Math.abs(target)}° ${lat >= 0 ? 'N' : 'S'}`;
+        const deltas = [rnd(1,5)/10, rnd(6,12)/10, rnd(13,20)/10];
+        const options = [
+          correct,
+          `${Math.abs(target + deltas[0]).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}`,
+          `${Math.abs(target - deltas[1]).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}`,
+          `${Math.abs(target + deltas[2]).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}`
+        ];
+        add(`Approximate latitude of <b>${city.city}</b>?`, options, correct);
+      })();
+
+      // 5) Approx Longitude
+      (function(){
+        const target = Math.round(lon * 10) / 10;
+        const correct = `${Math.abs(target)}° ${lon >= 0 ? 'E' : 'W'}`;
+        const deltas = [rnd(1,5)/10, rnd(6,12)/10, rnd(13,20)/10];
+        const options = [
+          correct,
+          `${Math.abs(target + deltas[0]).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}`,
+          `${Math.abs(target - deltas[1]).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}`,
+          `${Math.abs(target + deltas[2]).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}`
+        ];
+        add(`Approximate longitude of <b>${city.city}</b>?`, options, correct);
+      })();
+
+      // 6) Distance from Equator (degrees)
+      (function(){
+        const val = Math.round(absLat * 10)/10;
+        const correct = `${val.toFixed(1)}°`;
+        const options = [
+          correct,
+          `${Math.max(0, val + rnd(1,5)/10).toFixed(1)}°`,
+          `${Math.max(0, val + rnd(6,12)/10).toFixed(1)}°`,
+          `${Math.max(0, val - rnd(1,5)/10).toFixed(1)}°`
+        ];
+        add(`How many degrees (approx.) north/south of the Equator is <b>${city.city}</b>?`, options, correct);
+      })();
+
+      // 7) North of Tropic of Cancer?
+      (function(){
+        const correct = (absLat > 23.5 && lat > 0) ? 'Yes' : 'No';
+        add(`Is <b>${city.city}</b> north of the Tropic of Cancer (23.5°N)?`, ['Yes','No','On the Tropic','At the Equator'], correct);
+      })();
+
+      // 8) Timezone (if available)
+      if (city.timezone && typeof city.timezone === 'string' && city.timezone.length > 0) {
+        const correct = city.timezone;
+        const distractors = shuffle(timezones.filter(x => x !== correct)).slice(0,3);
+        add(`Which timezone does <b>${city.city}</b> use?`, [correct, ...distractors], correct);
+      }
+
+      // 9) Population range (coarse)
+      (function(){
+        const p = pop || rnd(50_000, 5_000_000);
+        const low = Math.max(0, Math.floor(p * 0.85));
+        const high = Math.floor(p * 1.15);
+        const correct = `${withThousands(low)} – ${withThousands(high)}`;
+        function mkRange(center, spread=0.35) {
+          const a = Math.floor(center * (1 - spread));
+          const b = Math.floor(center * (1 + spread));
+          return `${withThousands(Math.min(a,b))} – ${withThousands(Math.max(a,b))}`;
+        }
+        const options = [correct, mkRange(p*0.6), mkRange(p*1.3), mkRange(p*2)];
+        add(`Which range best includes the population of <b>${city.city}</b>?`, options, correct);
+      })();
+
+      // 10) Region/State (if present)
+      if (city.region && String(city.region).length > 0) {
+        const correct = String(city.region);
+        const distractorsPool = ['Central','Northern','Southern','Eastern','Western','Capital Region','Highlands','Coastal','Delta','Plateau','Valley'];
+        const distractors = shuffle(distractorsPool.filter(x => x !== correct)).slice(0,3);
+        add(`Which region/state is <b>${city.city}</b> in?`, [correct, ...distractors], correct);
+      }
+
+      // Fill remaining to reach 'count' with numeric variants
+      while (qs.length < count) {
+        const variant = rnd(1, 3);
+        if (variant === 1) {
+          // Latitude finer
+          const step = rnd(1, 9) / 100; // 0.01–0.09
+          const base = Math.round(lat * 100) / 100;
+          const correct = `${Math.abs(base).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}`;
+          const ops = [
+            correct,
+            `${Math.abs(base + step).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}`,
+            `${Math.abs(base - step).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}`,
+            `${Math.abs(base + step*2).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}`
+          ];
+          add(`Pick the closest latitude value for <b>${city.city}</b>`, ops, correct);
+        } else if (variant === 2) {
+          // Longitude finer
+          const step = rnd(1, 9) / 100;
+          const base = Math.round(lon * 100) / 100;
+          const correct = `${Math.abs(base).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`;
+          const ops = [
+            correct,
+            `${Math.abs(base + step).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`,
+            `${Math.abs(base - step).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`,
+            `${Math.abs(base + step*2).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`
+          ];
+          add(`Pick the closest longitude value for <b>${city.city}</b>`, ops, correct);
+        } else {
+          // Population rounded
+          const p = pop || rnd(50_000, 5_000_000);
+          const roundTo = 1000 * [1,5,10,50,100][rnd(0,4)];
+          const approx = Math.round(p / roundTo) * roundTo;
+          const correct = withThousands(approx);
+          const ops = shuffle([
+            correct,
+            withThousands(approx + roundTo * rnd(1,3)),
+            withThousands(Math.max(0, approx - roundTo * rnd(1,3))),
+            withThousands(approx + roundTo * rnd(4,6))
+          ]);
+          add(`Closest rounded population of <b>${city.city}</b>?`, ops, correct);
+        }
+      }
+      return qs.slice(0, count);
+    }
+
+    // ====== MATH QUESTION GENERATOR (20 unique MCQs) ======
+    function buildMathQuestions(count) {
+      const out = [];
+      const used = new Set();
+
+      const gens = [
+        // Linear: ax + b = c
+        () => {
+          const a = rnd(2, 9), x = rnd(-10, 10), b = rnd(-15, 15);
+          const c = a * x + b;
+          const q = `Solve for x: <b>${a}x ${b>=0?'+':''}${b} = ${c}</b>`;
+          const correct = String(x);
+          const ds = [String(x+1), String(x-1), String(-x)];
+          return { id: `lin|${a}|${b}|${c}`, q, correct, ds };
+        },
+        // Percent: p% of N
+        () => {
+          const p = [5,10,12,15,20,25,30,40][rnd(0,7)];
+          const N = [120,150,180,200,240,300,360,400,500][rnd(0,8)];
+          const val = (p * N) / 100;
+          const q = `What is <b>${p}%</b> of <b>${N}</b>?`;
+          const correct = String(val);
+          const ds = [String(val + rnd(1,10)), String(Math.max(0, val - rnd(1,10))), String(val + rnd(11,20))];
+          return { id: `pct|${p}|${N}`, q, correct, ds };
+        },
+        // Derivative: d/dx (a x^n)
+        () => {
+          const a = rnd(1, 9), n = rnd(2, 6);
+          const q = `Differentiate <b>${a}x<sup>${n}</sup></b>.`;
+          const coeff = a * n;
+          const pow = n - 1;
+          const correct = pow === 1 ? `${coeff}x` : `${coeff}x<sup>${pow}</sup>`;
+           const ds = [
+            `${a}x<sup>${n-1}</sup>`,
+            `${coeff}x<sup>${n+1}</sup>`,
+            `${a*(n+1)}x<sup>${n}</sup>`
+          ];
+          return { id: `der|${a}|${n}`, q, correct, ds };
+        },
+        // Integral: ∫ kx^n dx (k divisible by n+1)
+        () => {
+          const n = rnd(1, 5);
+          const m = rnd(1, 6);
+          const k = m * (n + 1);
+          const q = `Evaluate: Integrate ${k}x<sup>${n}</sup> dx\.`;
+          const correct = `${m}x<sup>${n+1}</sup> + C`;
+          const ds = [
+            `${k}x<sup>${n+1}</sup> + C`,
+            `${m}x<sup>${n}</sup> + C`,
+            `${m+1}x<sup>${n+1}</sup> + C`
+          ];
+          return { id: `int|${k}|${n}`, q, correct, ds };
+        },
+        // Quadratic roots (x-a)(x-b)=0
+        () => {
+          let a1 = rnd(-7,7), b1 = rnd(-7,7);
+          if (a1 === b1) b1 += 1;
+          const sum = -(a1 + b1);
+          const prod = a1 * b1;
+          const q = `Solve: <b>x² ${sum>=0?'+':''}${sum}x ${prod>=0?'+':''}${prod} = 0</b>. Roots?`;
+          const roots = [a1, b1].sort((x,y)=>x-y);
+          const correct = `x = ${roots[0]}, ${roots[1]}`;
+          const d1 = `x = ${roots[0]}, ${roots[1]+1}`;
+          const d2 = `x = ${roots[0]+1}, ${roots[1]}`;
+          const d3 = `x = ${-roots[0]}, ${-roots[1]}`;
+          return { id: `quad|${a1}|${b1}`, q, correct, ds: [d1,d2,d3] };
+
+        },
+        // Exponent rule
+        () => {
+          const m = rnd(1,6), n = rnd(1,6);
+          const q = `Simplify: <b>x<sup>${m}</sup> · x<sup>${n}</sup></b>`;
+          const correct = `x<sup>${m+n}</sup>`;
+          const ds = [`x<sup>${m-n}</sup>`, `x<sup>${m*n}</sup>`, `x<sup>${Math.max(m,n)}</sup>`];
+          return { id: `exp|${m}|${n}`, q, correct, ds };
+        },
+        // Log rule: log_b(b^k)
+        () => {
+          const b = rnd(2, 9), k = rnd(1, 6);
+          const q = `Compute: <b>log<sub>${b}</sub>(${b}<sup>${k}</sup>)</b>`;
+          const correct = String(k);
+          const ds = [String(k-1), String(k+1), String(b)];
+          return { id: `log|${b}|${k}`, q, correct, ds };
+        },
+        // Pythagoras (3-4-5 scaled)
+        () => {
+          const s = rnd(2,6);
+          const a = 3*s, b = 4*s, c = 5*s;
+          const q = `Right triangle with legs <b>${a}</b> and <b>${b}</b>. Hypotenuse = ?`;
+          const correct = String(c);
+          const ds = [String(a+b), String(Math.abs(a-b)), String(c-1)];
+          return { id: `pyth|${s}`, q, correct, ds };
+        },
+        // Linear combine
+        () => {
+          const p = rnd(2,9), qv = rnd(2,9);
+          const q = `Simplify: <b>${p}x + ${qv}x</b>`;
+          const correct = `${p+qv}x`;
+          const ds = [`${p-qv}x`, `${p*qv}x`, `${p+qv}`];
+          return { id: `lincomb|${p}|${qv}`, q, correct, ds };
+        },
+        // Square root
+        () => {
+          const n = [4,9,16,25,36,49,64,81,100][rnd(0,8)];
+          const q = `Evaluate: <b>√${n}</b>`;
+          const correct = String(Math.sqrt(n));
+          const ds = [String(Math.sqrt(n)+1), String(Math.max(0, Math.sqrt(n)-1)), String(n/2)];
+          return { id: `sqrt|${n}`, q, correct, ds };
+        },
+        // Area of a circle
+        () => {
+          const q = `Area of a circle with radius <b>r</b> is?`;
+          const correct = `πr²`;
+          const ds = [`2πr`, `πr`, `πr³`];
+          return { id: `circleArea|pi`, q, correct, ds };
+        },
+        // Mean
+        () => {
+          const a = rnd(2,10), b = a + rnd(2,8), c = b + rnd(1,6), d = c + rnd(1,6);
+          const mean = (a+b+c+d)/4;
+          const q = `Mean of <b>${a}, ${b}, ${c}, ${d}</b>?`;
+          const correct = String(mean);
+          const ds = [String(mean+1), String(Math.max(0, mean-1)), String((a+b)/2)];
+          return { id: `mean|${a}|${b}|${c}|${d}`, q, correct, ds };
+        }
+      ];
+
+      let safety = 0;
+      while (out.length < count && safety++ < 1000) {
+        const g = gens[rnd(0, gens.length-1)];
+        const obj = g();
+        if (used.has(obj.id)) continue;
+        used.add(obj.id);
+        out.push({
+          question: obj.q,
+          choices: shuffle([obj.correct, ...obj.ds]),
+          correctIndex: 0 // will fix after shuffle
+        });
+        // fix correctIndex based on shuffle
+        out[out.length-1].correctIndex = out[out.length-1].choices.findIndex(c => c === obj.q ? false : c === obj.correct);
+      }
+      return out.slice(0, count);
+    }
+ // ====== INIT ======
+    selectSubject(null);
+    
+  </script>
+</body>
+</html>

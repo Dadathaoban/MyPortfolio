@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portfolio - MyWebsite</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Navbar -->
+  <nav>
+    <div class="logo">MyWebsite</div>
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="about.html">About</a></li>
+      <li><a href="services.html">Services</a></li>
+      <li><a href="portfolio.html">Portfolio</a></li>
+      <li><a href="contact.html">Contact</a></li>
+    </ul>
+    <div class="menu" onclick="toggleMenu()">☰</div>
+  </nav>
+
+  <!-- Portfolio Section -->
+  <section class="hero">
+    <h1>My Portfolio</h1>
+    <p>Here are some of my recent works and projects.</p>
+  </section>
+
+  <div class="card-container">
+
+    <div class="card">
+      <img src="https://images.unsplash.com/photo-1508780709619-79562169bc64?w=800" alt="Project 1">
+      <h3>Project One</h3>
+      <p>A modern responsive website built with HTML, CSS, and JavaScript.</p>
+    </div>
+
+    <div class="card">
+      <img src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=800" alt="Project 2">
+      <h3>Project Two</h3>
+      <p>A creative Mobile App design showcasing modern UI/UX principles.</p>
+      <a href="mobile.html" target="_blank" class="btn special-btn"> View Mobile App</a>
+    </div>
+
+    <div class="card">
+      <img src="https://images.unsplash.com/photo-1521737604893-d14cc237f11d?w=800" alt="Project 3">
+      <h3>Project Three</h3>
+      <p>An e-commerce web app prototype designed for a smooth shopping experience.</p>
+    </div>
+
+    <div class="card">
+      <img src="https://images.unsplash.com/photo-1518770660439-4636190af475?w=800" alt="Project 4">
+      <h3>Project Four</h3>
+      <p>A mobile-first Restaurant design optimized for speed and performance.</p>
+      <a href="https://sites.google.com/view/tao-spot/home" target="_blank" class="btn special-btn"> View Restaurants</a>
+    </div>
+
+    <div class="card highlight-card">
+      <img src="https://images.unsplash.com/photo-1524429656589-6633a470097c?w=800" alt="Weather App">
+      <h3>Weather App</h3>
+      <p>A live weather application that fetches real-time weather data using OpenWeather API.</p>
+      <a href="weather.html" target="_blank" class="btn special-btn">View Project</a>
+    </div>
+
+  <!-- Quiz App as a Card -->
+<div class="card highlight-card">
+  <img src="https://images.unsplash.com/photo-1523240795612-9a054b0db644?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80" alt="Quiz App">
+  <h3>🧠 Interactive Quiz App</h3>
+  <p>A fun and dynamic quiz application where users can choose between 
+     <strong>General Knowledge</strong> (based on their region) or 
+     <strong>Mathematics</strong>. Each quiz generates 20 random questions.</p>
+  <a href="quiz.html" target="_blank" class="btn special-btn">Start Quiz</a>
+</div>
+
+  </div>
+
+  <!-- Footer -->
+  <footer>
+    <p>&copy; 2025 MyWebsite. All Rights Reserved.</p>
+  </footer>
+</body>
+</html>
